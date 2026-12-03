@@ -13,7 +13,7 @@ validatorUpdateProductStatus,
 } from "../validators/product.validator.js";
 
 const router = Router();
-router.get("/:productId/reviews", reviewController.list);
+router.get("/:productId/reviews", verifyTokenIfPresent, reviewController.list);
 router.get("/", verifyTokenIfPresent, productController.list);
 router.get(
   "/getByID/:id",

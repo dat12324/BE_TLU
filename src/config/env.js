@@ -28,11 +28,22 @@ export function loadConfig(env = process.env) {
       "CLIENT_ORIGIN chỉ được chứa origin HTTP(S), không có đường dẫn hoặc dấu gạch chéo ở cuối.",
     );
   }
+  const clientOrigins = (env.CLIENT_ORIGINS ?? clientOrigin)
+  .split(",")
+  .map(origin => origin.trim());
+
+  for (const origin of clientOrigins) {
+    const url = URL.canParse(origin) ? new URL(origin) : null;
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== origin) {
+      throw new Error("CLIENT_ORIGINS phải chứa các origin HTTP(S) hợp lệ.");
+    }
+  }
 
   return {
     port,
     mongoUri,
     clientOrigin,
+    clientOrigins,
     nodeEnv: env.NODE_ENV ?? "development",
     // Phần xác thực kiểm tra các giá trị này trước khi cấp/xác minh token; không ghi cấu hình vào nhật ký.
     jwtSecret: env.JWT_SECRET ?? "",

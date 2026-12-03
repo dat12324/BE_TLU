@@ -2,19 +2,25 @@ import { authService } from "../services/auth.service.js";
 import jwt from "jsonwebtoken";
 import { HttpError } from "../utils/http-error.js";
 
-const cookieOptions = (req) => ({
-  httpOnly: true,
-  secure: req.app.locals.authConfig.nodeEnv === "production",
-  sameSite:
-    req.app.locals.authConfig.nodeEnv === "production" ? "strict" : "lax",
-  path: "/api/auth",
-});
-const checkOrigin = (req) => {
-  if (
-    (req.headers.origin &&
-      req.headers.origin !== req.app.locals.authConfig.clientOrigin) ||
-    req.headers["sec-fetch-site"] === "cross-site"
-  ) {
+const cookieOptions = (req) => {
+  const crossSite = req.headers["sec-fetch-site"] === "cross-site";
+  const production = req.app.locals.authConfig.nodeEnv === "production";
+
+  return {
+    httpOnly: true,
+    secure: crossSite || production,
+    sameSite: crossSite ? "none" : production ? "strict" : "lax",
+    path: "/api/auth",
+  };
+};
+
+const checkOrigin = (req, requireOrigin = false) => {
+  const { clientOrigins, clientOrigin } = req.app.locals.authConfig;
+  const { origin } = req.headers;
+
+  if (origin
+    ? !(clientOrigins ?? [clientOrigin]).includes(origin)
+    : requireOrigin || req.headers["sec-fetch-site"] === "cross-site") {
     throw new HttpError(403, "Bạn không có quyền truy cập.");
   }
 };
@@ -59,9 +65,7 @@ export const authController = {
   },
 
   async googleLogin(req, res) {
-    checkOrigin(req);
-    if (req.headers.origin !== req.app.locals.authConfig.clientOrigin)
-      throw new HttpError(403, "Bạn không có quyền truy cập.");
+    checkOrigin(req, true);
     const { credential, remember } = req.body;
     const { refreshToken, ...result } = await authService.googleLogin(
       credential,

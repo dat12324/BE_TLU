@@ -146,11 +146,17 @@ export const listOrders = async (user, admin, { page, limit, status, paymentMeth
   if (status) filter.status = status;
   if (paymentMethod) filter.paymentMethod = paymentMethod;
   if (search) filter.orderCode = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-  const [data, total] = await Promise.all([
+  const statuses = ["pending", "confirmed", "shipping", "delivered", "cancelled"];
+  const [data, total, statusCounts] = await Promise.all([
     Order.find(filter).select("-__v").sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
     Order.countDocuments(filter),
+    admin && !status
+      ? Promise.all(statuses.map(async (key) => [key, await Order.countDocuments({ ...filter, status: key })]))
+      : [],
   ]);
-  return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+  const pagination = { page, limit, total, totalPages: Math.ceil(total / limit) };
+  if (admin) pagination.statusCounts = status ? { [status]: total } : Object.fromEntries(statusCounts);
+  return { data, pagination };
 };
 
 export const getOrder = async (id, user, admin = false) => {

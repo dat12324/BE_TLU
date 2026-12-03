@@ -13,7 +13,7 @@ export const bannerSchema = new mongoose.Schema(
       type: createImageSchema(),
       required: function () { return this.position !== "promo"; },
     },
-    // FE ánh xạ các lựa chọn này sang màu nền và icon có sẵn.
+
     theme: { type: String, enum: ["slate", "indigo", "zinc", "amber", "purple"], default: "slate" },
     tone: { type: String, enum: ["rose", "slate", "emerald"], default: "rose" },
     icon: { type: String, enum: ["phone", "brands", "shipping"], default: "phone" },

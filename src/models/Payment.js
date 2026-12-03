@@ -24,14 +24,11 @@ export const paymentSchema = new mongoose.Schema(
   { timestamps: true, autoIndex: true, autoCreate: false },
 );
 
-// Một Order có thể có nhiều lần thử thanh toán, mỗi lần có tham chiếu riêng.
 paymentSchema.index({ transactionRef: 1 }, { unique: true });
 paymentSchema.index({ order: 1, createdAt: -1 });
 paymentSchema.index(
   { provider: 1, providerTransactionId: 1 },
   { unique: true, partialFilterExpression: { providerTransactionId: { $type: "string", $gt: "" } } },
 );
-
-// Chỉ Service sau khi xác minh chữ ký, tham chiếu và số tiền mới ghi nhận thành công.
 const Payment = mongoose.models.Payment ?? mongoose.model("Payment", paymentSchema);
 export default Payment;

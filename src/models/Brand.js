@@ -56,8 +56,6 @@ export const brandSchema = new mongoose.Schema(
   },
 );
 
-// Không phân biệt chữ hoa/chữ thường khi kiểm tra tên trùng.
-// Ví dụ: Samsung, SAMSUNG, samsung được xem là trùng nhau.
 brandSchema.index(
   { name: 1 },
   {
@@ -70,11 +68,8 @@ brandSchema.index(
   },
 );
 
-// Slug phải duy nhất.
-brandSchema.index({ slug: 1 }, { unique: true });
 
-// Không tự động xóa Brand khi có Product liên kết.
-// API sau này nên chuyển status sang inactive.
+brandSchema.index({ slug: 1 }, { unique: true });
 
 const Brand = mongoose.models.Brand ?? mongoose.model("Brand", brandSchema);
 

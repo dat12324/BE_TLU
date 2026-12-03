@@ -24,7 +24,10 @@ export function createApp(config) {
   app.locals.authConfig = config;
   app.disable("x-powered-by");
   app.use(helmet());
-  app.use(cors({ origin: config.clientOrigin, credentials: true }));
+  app.use(cors({
+    origin: config.clientOrigins ?? config.clientOrigin,
+    credentials: true,
+  }));
   if (config.nodeEnv !== "test")
     app.use(morgan(config.nodeEnv === "production" ? "combined" : "dev"));
   app.use(express.json({ limit: "1mb" }));

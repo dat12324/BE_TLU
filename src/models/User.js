@@ -76,8 +76,6 @@ export const userSchema = new mongoose.Schema(
       trim: true,
       match: EMAIL_PATTERN,
     },
-    // Phần xác thực phải băm bằng bcrypt trước khi gán trường này.
-    // select:false chỉ kiểm soát phép chiếu; không mã hóa dữ liệu.
     passwordHash: {
       type: String,
       select: false,
@@ -129,7 +127,6 @@ export const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    // Tạo chỉ mục đã khai báo khi kết nối ở cả môi trường phát triển và triển khai thực tế.
     autoIndex: true,
     autoCreate: false,
     toJSON: { transform: removeSecrets },
@@ -137,7 +134,6 @@ export const userSchema = new mongoose.Schema(
   },
 );
 
-// Khớp với chỉ mục Atlas hiện có và bảo vệ mọi email User hợp lệ.
 userSchema.index(
   { email: 1 },
   {
@@ -146,7 +142,6 @@ userSchema.index(
   },
 );
 
-// Chuẩn hóa chuỗi đã lưu theo định dạng cũ trong bộ nhớ khi đọc, không ghi cơ sở dữ liệu.
 userSchema.pre("init", function normalizeStoredAvatar(raw) {
   if (
     raw.emailVerified === undefined &&
@@ -167,8 +162,5 @@ userSchema.index(
 
 // Cập nhật qua document.save() để kiểm tra toàn bộ địa chỉ.
 requireDocumentSave(userSchema, "User");
-
-// Hồ sơ/địa chỉ qua User Service; mật khẩu và phân quyền qua Authentication.
-// Avatar qua CloudinaryStorage đã kiểm tra quyền. Response dùng DTO; xem docs/user-security.md.
 const User = mongoose.models.User ?? mongoose.model("User", userSchema);
 export default User;

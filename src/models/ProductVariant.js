@@ -24,7 +24,6 @@ const colorSchema = new mongoose.Schema(
   embeddedOptions,
 );
 
-// Các giá trị này là số nguyên, khác với thông số thập phân tùy chọn của numericSpec.
 const isNonNegativeInteger = (value) =>
   Number.isSafeInteger(value) && value >= 0;
 const isPositiveInteger = (value) => Number.isSafeInteger(value) && value > 0;

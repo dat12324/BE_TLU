@@ -47,7 +47,6 @@ const specificationGroupSchema = new mongoose.Schema(
 
 export const productSchema = new mongoose.Schema(
   {
-    // Chỉ chứa tên mẫu sản phẩm; RAM, bộ nhớ và màu thuộc ProductVariant.
     name: {
       type: String,
       required: true,
@@ -108,7 +107,7 @@ export const productSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
-    // Đường dẫn lồng nhau tránh xung đột với Document.isNew của Mongoose.
+
     flags: {
       isFeatured: { type: Boolean, default: false },
       isNew: { type: Boolean, default: false },
@@ -119,7 +118,6 @@ export const productSchema = new mongoose.Schema(
       enum: ["draft", "active", "inactive"],
       default: "draft",
     },
-    // API sau này phải lấy các giá trị này từ quản trị viên đã xác thực, không lấy từ req.body.
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
@@ -135,8 +133,6 @@ productSchema.index({ brand: 1 });
 productSchema.index({ category: 1 });
 productSchema.index({ status: 1 });
 
-// Tạo/cập nhật qua Product Service để kiểm tra quy tắc ảnh, đánh giá và Brand/Category.
-// Giá, tồn kho, SKU, RAM, bộ nhớ và màu sẽ được lấy từ ProductVariant.
 const Product =
   mongoose.models.Product ?? mongoose.model("Product", productSchema);
 export default Product;

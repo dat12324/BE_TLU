@@ -21,6 +21,5 @@ export const reviewSchema = new mongoose.Schema(
 reviewSchema.index({ user: 1, product: 1 }, { unique: true });
 reviewSchema.index({ product: 1, status: 1, createdAt: -1 });
 
-// Service kiểm tra đơn đã mua và chỉ tổng hợp rating từ các review được duyệt.
 const Review = mongoose.models.Review ?? mongoose.model("Review", reviewSchema);
 export default Review;
