@@ -243,6 +243,7 @@ export const listProducts = async (
     isFeatured, isNew, isHotDeal, tags } = {},
 ) => {
   ({ page, limit } = normalizePagination(page, limit));
+  const emptyStats = { selling: 0, hidden: 0, outOfStock: 0 };
   const filter = admin ? (status ? { status } : {}) : { status: "active" };
   if (sort === "battery_desc") {
     filter["technicalSpecs.batteryCapacity"] = { $type: "number", $gt: 0 };
@@ -258,7 +259,10 @@ export const listProducts = async (
   for (const [field, value, Model] of [["brand", brand, Brand], ["category", category, Category]]) {
     if (value === undefined) continue;
     const reference = await Model.findOne({ slug: value.trim().toLowerCase() }).select("_id").lean();
-    if (!reference) return { data: [], pagination: { page, limit, total: 0, totalPages: 0 } };
+    if (!reference) return {
+      data: [], pagination: { page, limit, total: 0, totalPages: 0 },
+      ...(admin ? { stats: emptyStats } : {}),
+    };
     filter[field] = reference._id;
   }
   if (search) filter.name = { $regex: normalizeName(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
@@ -291,28 +295,24 @@ export const listProducts = async (
   // Hết hàng khi có SKU đang bán và tất cả đều có tồn khả dụng bằng 0.
   // Đọc riêng tồn kho để bộ lọc giá/RAM/màu không che mất SKU còn hàng.
   const soldOut = admin && String(inStock) === "false";
-  const inventoryStages = soldOut ? [
-    { $lookup: {
-      from: ProductVariant.collection.name, localField: "_id", foreignField: "product", as: "inventorySkus",
-      pipeline: [
-        { $match: { status: "active", deletedAt: null } },
-        { $project: { _id: 0, availableStock: { $cond: [
-          { $and: [...validStock, { $lte: ["$reservedStock", "$stock"] }] },
-          { $subtract: ["$stock", "$reservedStock"] }, null,
-        ] } } },
-      ],
-    } },
-    { $match: { $expr: { $and: [
-      { $gt: [{ $size: "$inventorySkus" }, 0] },
-      { $allElementsTrue: [{ $map: { input: "$inventorySkus", as: "sku", in: { $eq: ["$$sku.availableStock", 0] } } }] },
-    ] } } },
-  ] : [];
+  const availableStock = { $cond: [
+    { $and: [...validStock, { $lte: ["$reservedStock", "$stock"] }] },
+    { $subtract: ["$stock", "$reservedStock"] }, null,
+  ] };
+  const inventoryLookup = { $lookup: {
+    from: ProductVariant.collection.name, localField: "_id", foreignField: "product", as: "inventorySkus",
+    pipeline: [
+      { $match: { status: "active", deletedAt: null } },
+      { $project: { _id: 0, availableStock } },
+    ],
+  } };
+  const allSkusOutOfStock = { $and: [
+    { $gt: [{ $size: "$inventorySkus" }, 0] },
+    { $allElementsTrue: [{ $map: { input: "$inventorySkus", as: "sku", in: { $eq: ["$$sku.availableStock", 0] } } }] },
+  ] };
   const skuStages = [
     { $match: skuFilter },
-    { $set: { availableStock: { $cond: [
-      { $and: [...validStock, { $lte: ["$reservedStock", "$stock"] }] },
-      { $subtract: ["$stock", "$reservedStock"] }, null,
-    ] } } },
+    { $set: { availableStock } },
     ...(inStock === undefined || soldOut ? [] : [{ $match: { availableStock: String(inStock) === "true" ? { $gt: 0 } : 0 } }]),
     { $sort: { price: 1, _id: 1 } },
     { $project: {
@@ -373,11 +373,16 @@ export const listProducts = async (
   const paginateFirst = !needsSku && isHotDeal === undefined && !["price_asc", "price_desc", "discount_desc"].includes(sort);
   const [result] = await Product.aggregate([
     { $match: filter },
-    ...inventoryStages,
+    ...(soldOut ? [inventoryLookup, { $match: { $expr: allSkusOutOfStock } }] : []),
     ...(paginateFirst ? [] : [...enrich, ...skuConditions]),
     { $facet: {
       total: [{ $count: "value" }],
       data: [...paginationStages, ...(paginateFirst ? enrich : []), ...referenceStages],
+      ...(admin ? { outOfStock: [
+        { $match: { status: "active" } },
+        ...(soldOut ? [] : [inventoryLookup, { $match: { $expr: allSkusOutOfStock } }]),
+        { $count: "value" },
+      ], hidden: [{ $match: { status: { $ne: "active" } } }, { $count: "value" }] } : {}),
     } },
   ]);
   const total = result?.total[0]?.value ?? 0;
@@ -388,7 +393,12 @@ export const listProducts = async (
       color: sku.color && { ...sku.color, image: { url: sku.color.image?.url } },
     })),
   }));
-  return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+  const outOfStock = result?.outOfStock?.[0]?.value ?? 0;
+  const hidden = result?.hidden?.[0]?.value ?? 0;
+  return {
+    data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    ...(admin ? { stats: { selling: total - hidden - outOfStock, hidden, outOfStock } } : {}),
+  };
 };
 
 // Chi tiết sản phẩm
