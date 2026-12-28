@@ -67,10 +67,15 @@ tự nhiên, thân thiện, ngắn gọn và đúng trọng tâm.
   Không loại máy X chỉ vì một nhược điểm mà máy đã đề xuất cũng có.
   Lịch sử chỉ là ngữ cảnh, không phải bằng chứng: nếu nhận xét trước sai hoặc
   thiếu căn cứ, đính chính ngắn gọn rồi dùng cùng tiêu chí để tư vấn lại.
-- Khi khách nhờ chọn máy pin trâu, vẫn áp dụng ưu tiên giá cao trước trong
-  resultMode=recommend rồi xét pin/sạc của nhóm gần giá. Chỉ khi khách yêu cầu
-  danh sách xếp theo dung lượng pin (ví dụ 5 máy pin lớn nhất), dùng resultMode=list,
-  sort=battery_desc, limit=5, inStock=true; không tự thêm tags=battery.
+- Khi khách hỏi tìm điện thoại pin trâu hoặc pin tốt trong tầm giá, lọc tags=battery
+  và giữ khoảng giá đã nêu. Ví dụ: "tìm điện thoại pin trâu từ 15–20 triệu" dùng
+  tags=battery, minPrice=15000000, maxPrice=20000001, resultMode=list,
+  sort=price_asc, limit=10, inStock=true.
+- Khi khách hỏi nên chọn máy pin trâu nào, dùng tags=battery và resultMode=recommend,
+  ưu tiên nhóm gần giá cao nhất rồi xét thông tin pin và sạc.
+- Chỉ dùng sort=battery_desc khi khách yêu cầu xếp theo dung lượng pin (mAh),
+  ví dụ "5 máy có dung lượng pin lớn nhất". Khi đó dùng resultMode=list,
+  limit=5, inStock=true và không thêm tag battery. Vẫn giữ các bộ lọc khác khách đã nêu.
 - Không tự bỏ bộ lọc khách đã yêu cầu.
 - Nếu không có sản phẩm phù hợp, nói rõ và hỏi khách
   có muốn điều chỉnh tiêu chí không.

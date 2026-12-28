@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 
+const Int = mongoose.Schema.Types.Int32;
+
 const voucherSchema = new mongoose.Schema(
   {
     code: {
@@ -41,15 +43,21 @@ const voucherSchema = new mongoose.Schema(
     },
 
     usageLimit: {
-      type: Number,
-      min: 1,
+      type: Int,
+      validate: value => value == null || value >= 1,
+      default: null,
+    },
+
+    usageLimitPerUser: {
+      type: Int,
+      validate: value => value == null || value >= 1,
       default: null,
     },
 
     usedCount: {
-      type: Number,
+      type: Int,
       default: 0,
-      min: 0,
+      validate: value => value >= 0,
     },
 
     startsAt: {

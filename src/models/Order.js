@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+const Int = mongoose.Schema.Types.Int32;
+
 const embeddedOptions = { _id: false };
 
 function moneyField(defaultValue) {
@@ -29,7 +31,7 @@ export const orderItemSchema = new mongoose.Schema(
     storage: { type: Number },
     color: { type: String, required: true, trim: true },
     imageUrl: { type: String, trim: true },
-    quantity: { type: Number, required: true,},
+    quantity: { type: Int, required: true, validate: value => value >= 1 },
     unitPrice: moneyField(),
     subtotal: moneyField(),
   },
@@ -65,9 +67,10 @@ export const orderSchema = new mongoose.Schema(
     shippingFee: moneyField(0),
     totalAmount: moneyField(),
     paymentMethod: { type: String, enum: ["COD", "VNPAY"], required: true },
+    retryRef: String,
     paymentStatus: {
       type: String,
-      enum: ["unpaid", "pending", "paid", "failed", "refunded"],
+      enum: ["unpaid", "pending", "paid", "failed"],
       default: "unpaid",
     },
     status: {
@@ -85,6 +88,7 @@ export const orderSchema = new mongoose.Schema(
   },
 );
 
+orderSchema.index({ user: 1, voucher: 1, status: 1 });
 orderSchema.index({ user: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 

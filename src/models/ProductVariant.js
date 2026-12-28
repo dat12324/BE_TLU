@@ -4,6 +4,8 @@ import { getInventoryStatus } from "../utils/inventory.js";
 import { createImageSchema } from "../schemas/image.schema.js";
 import { isCloudinaryImageUrl, isCellphonesImageUrl } from "../utils/image-url.js";
 
+const Int = mongoose.Schema.Types.Int32;
+
 const embeddedOptions = { _id: false };
 const imageSchema = createImageSchema();
 
@@ -71,16 +73,16 @@ export const productVariantSchema = new mongoose.Schema(
       },
     },
     stock: {
-      type: Number,
-      default: null,
+      type: Int,
+      required: [true, "Tồn kho phải là số nguyên không âm."],
+      default: 0,
       validate: {
-        validator: (value) => value === null || isNonNegativeInteger(value),
-        message:
-          "Tồn kho phải là null hoặc số nguyên không âm trong phạm vi an toàn.",
+        validator: isNonNegativeInteger,
+        message: "Tồn kho phải là số nguyên không âm trong phạm vi an toàn.",
       },
     },
     reservedStock: {
-      type: Number,
+      type: Int,
       required: true,
       default: 0,
       validate: {
@@ -90,7 +92,7 @@ export const productVariantSchema = new mongoose.Schema(
       },
     },
     lowStockThreshold: {
-      type: Number,
+      type: Int,
       required: true,
       default: 5,
       validate: {

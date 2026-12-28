@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+const Int = mongoose.Schema.Types.Int32;
+
 export const inventoryReservationSchema = new mongoose.Schema(
   {
     order: {
@@ -13,9 +15,9 @@ export const inventoryReservationSchema = new mongoose.Schema(
       required: true,
     },
     quantity: {
-      type: Number,
+      type: Int,
       required: true,
-      min: 1,
+      validate: value => value == null || value >= 1,
     },
     status: {
       type: String,

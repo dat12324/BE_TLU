@@ -19,6 +19,8 @@ export const paymentSchema = new mongoose.Schema(
     signatureVerified: { type: Boolean, default: false },
     verifiedAt: { type: Date },
     paidAt: { type: Date },
+    expiredLocallyAt: Date,
+    lateSuccessAt: Date,
     expiresAt: { type: Date },
   },
   { timestamps: true, autoIndex: true, autoCreate: false },

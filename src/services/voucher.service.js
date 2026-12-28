@@ -1,3 +1,4 @@
+import Order from "../models/Order.js";
 import Voucher from "../models/Voucher.js";
 import { getCart } from "./cart.service.js";
 import { normalizePagination } from "../utils/pagination.js";
@@ -5,7 +6,7 @@ import { HttpError } from "../utils/http-error.js";
 
 export const VOUCHER_FIELDS = [
   "code", "description", "discountType", "discountValue", "maxDiscount",
-  "minOrderValue", "usageLimit", "startsAt", "endsAt", "status",
+  "minOrderValue", "usageLimit", "usageLimitPerUser", "startsAt", "endsAt", "status",
 ];
 
 const activeFilter = (now = new Date()) => ({
@@ -63,6 +64,16 @@ export const saveVoucher = async (input, id) => {
   return data;
 };
 
+const checkUserLimit = async (voucher, userId, session) => {
+  if (voucher.usageLimitPerUser == null) return;
+  const used = await Order.countDocuments({
+    user: userId, voucher: voucher._id, status: { $ne: "cancelled" },
+  }, { session });
+  if (used >= voucher.usageLimitPerUser) {
+    throw new HttpError(400, "Bạn đã hết lượt sử dụng mã giảm giá này.");
+  }
+};
+
 const calculateDiscount = (voucher, subtotal) => {
   if (subtotal < voucher.minOrderValue) {
     throw new HttpError(400, `Đơn hàng cần đạt tối thiểu ${voucher.minOrderValue.toLocaleString("vi-VN")}đ để sử dụng mã.`);
@@ -76,19 +87,21 @@ const calculateDiscount = (voucher, subtotal) => {
 };
 
 // Gọi trong transaction tạo đơn: tranh lượt cuối bằng một thao tác ghi có điều kiện.
-export const useVoucher = async (code, subtotal, session) => {
+export const useVoucher = async (code, subtotal, userId, session) => {
   const voucher = await Voucher.findOneAndUpdate(
-    { code, ...activeFilter(), minOrderValue: { $lte: subtotal } },
+    { code, ...activeFilter(), usedCount: { $lt: 2147483647 }, minOrderValue: { $lte: subtotal } },
     { $inc: { usedCount: 1 } },
     { session, returnDocument: "after", runValidators: true },
   ).lean();
   if (!voucher) throw new HttpError(400, "Mã giảm giá không hợp lệ, hết hạn, hết lượt hoặc đơn hàng chưa đạt giá trị tối thiểu.");
+  await checkUserLimit(voucher, userId, session);
   return { voucherId: voucher._id, code: voucher.code, discountAmount: calculateDiscount(voucher, subtotal) };
 };
 
 export const checkVoucher = async (userId, code, variantIds) => {
   const voucher = await Voucher.findOne({ code, ...activeFilter() }).lean();
   if (!voucher) throw new HttpError(400, "Mã giảm giá không hợp lệ, đã hết hạn hoặc hết lượt sử dụng.");
+  await checkUserLimit(voucher, userId);
   const cart = await getCart(userId);
   const selectedIds = variantIds ? new Set(variantIds.map(String)) : null;
   const items = selectedIds ? cart.items.filter(item => selectedIds.has(String(item.variantId))) : cart.items;

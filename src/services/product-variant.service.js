@@ -281,10 +281,7 @@ export const saveProductVariant = async (variant, session) => {
   ) {
     throw new HttpError(400, "Giá gốc phải lớn hơn hoặc bằng giá bán.");
   }
-  if (variant.stock === undefined) {
-    throw new HttpError(400, "Tồn kho chưa xác nhận phải được đặt rõ là null.");
-  }
-  if (variant.stock !== null && variant.reservedStock > variant.stock) {
+  if (variant.reservedStock > variant.stock) {
     throw new HttpError(
       400,
       "Số lượng giữ hàng không được vượt quá tồn kho đã xác nhận.",

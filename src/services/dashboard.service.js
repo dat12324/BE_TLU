@@ -205,9 +205,11 @@ export const getDashboard = async (period = "7days", now = new Date()) => {
       id: variant._id,
       productName: variant.product.name,
       image:
+        variant.product.images?.find(image => image.isPrimary && image.url)?.url ||
+        variant.product.images?.find(image => image.url)?.url ||
         variant.color?.image?.url ||
-        variant.product.images?.[0]?.url ||
         "/images/products/placeholder.svg",
+      colorImage: variant.color?.image?.url,
       sku: variant.sku,
       label: variant.sku,
       stock: variant.stock - (variant.reservedStock ?? 0),

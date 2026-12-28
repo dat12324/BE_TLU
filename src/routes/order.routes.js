@@ -8,6 +8,7 @@ router.use(verifyToken);
 router.get("/", validateOrderQuery, controller.list);
 router.post("/", validateCreateOrder, controller.create);
 router.get("/:id", validateOrderId, controller.get);
+router.post("/:id/retry-payment", validateOrderId, controller.retry);
 router.patch("/:id/cancel", validateOrderId, validateOrderStatus(true), controller.cancel);
 router.patch("/:id/status", verifyRole(["admin"]), validateOrderId, validateOrderStatus(), controller.status);
 export default router;

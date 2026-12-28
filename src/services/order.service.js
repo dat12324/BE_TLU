@@ -7,7 +7,7 @@ import InventoryReservation from "../models/InventoryReservation.js";
 import Notification from "../models/Notifications.js";
 import Voucher from "../models/Voucher.js";
 import { useVoucher } from "./voucher.service.js";
-import { createPaymentUrl } from "./payment.service.js";
+import { createPaymentUrl, PAYMENT_WINDOW_MS } from "./payment.service.js";
 import { HttpError } from "../utils/http-error.js";
 import { normalizePagination } from "../utils/pagination.js";
 
@@ -99,7 +99,7 @@ export const createOrder = async (user, { items, shippingAddress, paymentMethod,
   const order = await mongoose.connection.transaction(async session => {
     const order = await prepareOrder(items, shippingAddress, paymentMethod, note, user, 0, 0, session);
     if (voucherCode !== undefined) {
-      const applied = await useVoucher(voucherCode, order.subtotal, session);
+      const applied = await useVoucher(voucherCode, order.subtotal, order.user, session);
       order.voucher = applied.voucherId;
       order.voucherCode = applied.code;
       order.discountAmount = applied.discountAmount;
@@ -119,13 +119,13 @@ export const createOrder = async (user, { items, shippingAddress, paymentMethod,
     await order.save({ session });
     await InventoryReservation.insertMany(order.items.map(item => ({
       order: order._id, productVariant: item.productVariant, quantity: item.quantity, status: "active",
-      ...(paymentMethod === "VNPAY" ? { expiresAt: new Date(Date.now() + 15 * 60000) } : {}),
+      ...(paymentMethod === "VNPAY" ? { expiresAt: new Date((order.createdAt?.getTime() ?? Date.now()) + PAYMENT_WINDOW_MS) } : {}),
     })), { session });
     await Notification.insertMany([{
       user: order.user,
       order: order._id,
       title: "Đặt hàng thành công",
-      message: `Đơn hàng ${order.orderCode} đã được đặt thành công và đang chờ xác nhận.`,
+      message: `Đơn hàng ${order.orderCode} đã được đặt thành công và đang chờ ${paymentMethod === "VNPAY" ? "thanh toán" : "xác nhận"}.`,
     }], { session });
     return order;
   });
@@ -165,7 +165,7 @@ export const getOrder = async (id, user, admin = false) => {
   return order;
 };
 
-const settleReservations = async (order, committed, session) => {
+export const settleReservations = async (order, committed, session) => {
   const reservations = await InventoryReservation.find({ order: order._id, status: "active" }).session(session).lean();
   for (const item of reservations) {
     const result = await ProductVariant.updateOne({
@@ -181,7 +181,7 @@ const settleReservations = async (order, committed, session) => {
 
 const transitions = {
   pending: ["confirmed", "cancelled"],
-  confirmed: ["shipping", "cancelled"],
+  confirmed: ["shipping"],
   shipping: ["delivered"],
   delivered: [],
   cancelled: [],
@@ -191,19 +191,23 @@ export const updateOrderStatus = async (id, user, admin, status, cancelReason) =
   mongoose.connection.transaction(async session => {
     const filter = { _id: id, ...(admin ? {} : { user }) };
     const current = await Order.findOne(filter).session(session).lean();
-    if ((!admin && status !== "cancelled") || !transitions[current?.status]?.includes(status))
+    const cancelConfirmedCod = admin && status === "cancelled" && current?.status === "confirmed" &&
+      current.paymentMethod === "COD" && current.paymentStatus === "unpaid";
+    if (!cancelConfirmedCod && ((!admin && status !== "cancelled") || !transitions[current?.status]?.includes(status)))
       throw new HttpError(409, "Không thể chuyển đơn hàng sang trạng thái này.");
     if (current.paymentMethod === "VNPAY") {
       if (status === "cancelled" && current.paymentStatus !== "failed") {
         throw new HttpError(409, "Đơn VNPay đang chờ kết quả hoặc đã thanh toán không thể hủy bằng thao tác này.");
       }
-      if (["shipping", "delivered"].includes(status) && current.paymentStatus !== "paid") {
+      if (["confirmed", "shipping", "delivered"].includes(status) && current.paymentStatus !== "paid") {
         throw new HttpError(409, "Chỉ giao hàng sau khi VNPay xác nhận thanh toán thành công.");
       }
     }
+    if (admin && status === "cancelled" && !cancelReason?.trim())
+      throw new HttpError(400, "Vui lòng nhập lý do hủy đơn hàng.");
     const changes = { status };
     if (status === "cancelled") Object.assign(changes, {
-      cancelReason: cancelReason || (admin ? "Quản trị viên hủy đơn." : "Khách hàng hủy đơn."), cancelledAt: new Date(),
+      cancelReason: cancelReason?.trim() || "Khách hàng hủy đơn.", cancelledAt: new Date(),
     });
     if (status === "delivered") Object.assign(changes, { deliveredAt: new Date(), paymentStatus: "paid" });
     const order = await Order.findOneAndUpdate({

@@ -13,6 +13,16 @@ export const validateOrderId = [
 ];
 
 export const validateCreateOrder = [
+  body().custom(input => {
+    if (!input || typeof input !== "object") return false;
+    if ("totalAmount" in input && !input.voucherCode) return false;
+    return !["user", "shippingFee", "paymentStatus", "status"].some(key => key in input);
+  }).withMessage("Thông tin đơn hàng không hợp lệ."),
+  body("items").custom(items => Array.isArray(items) &&
+    items.every(item => item && typeof item.productVariant === "string" &&
+      Number.isSafeInteger(item.quantity) && !("unitPrice" in item)) &&
+    new Set(items.map(item => item.productVariant.toLowerCase())).size === items.length)
+    .withMessage("Danh sách SKU hoặc số lượng không hợp lệ."),
   body("items")
     .isArray({ min: 1 })
     .withMessage("Giỏ hàng không có sản phẩm."),
@@ -22,7 +32,7 @@ export const validateCreateOrder = [
     .withMessage("Sản phẩm không hợp lệ."),
 
   body("items.*.quantity")
-    .isInt({ min: 1 })
+    .isInt({ min: 1, max: 2147483647 })
     .withMessage("Số lượng sản phẩm không hợp lệ."),
 
   body("paymentMethod")
@@ -67,6 +77,7 @@ export const validateCreateOrder = [
 ];
 
 export const validateOrderQuery = [
+  query("status").optional().custom(value => typeof value === "string"),
   query("status")
     .optional()
     .isIn(statuses)
@@ -81,6 +92,10 @@ export const validateOrderQuery = [
 ];
 
 export const validateOrderStatus = (cancel = false) => [
+  body().custom(input => Object.keys(input ?? {}).every(key =>
+    key === "cancelReason" || (!cancel && key === "status")))
+    .withMessage("Thông tin cập nhật đơn hàng không hợp lệ."),
+  body("cancelReason").optional().isString().bail().trim().isLength({ max: 500 }),
   ...(cancel ? [] : [
     body("status")
       .isIn(["confirmed", "shipping", "delivered", "cancelled"])

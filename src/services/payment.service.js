@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
+import InventoryReservation from "../models/InventoryReservation.js";
 import Payment from "../models/Payment.js";
 import Order from "../models/Order.js";
 import { HttpError } from "../utils/http-error.js";
@@ -22,13 +23,15 @@ const verified = (query, config, method) => {
   }
 };
  
+export const PAYMENT_WINDOW_MS = 15 * 60000;
+
 const vnpayDate = (date) =>
   new Date(date.getTime() + 7 * 3600000)
     .toISOString()
     .replace(/[-:T]/g, "")
     .slice(0, 14);
 
-export const createPaymentUrl = async (order, ipAddress = "127.0.0.1") => {
+export const createPaymentUrl = async (order, ipAddress = "127.0.0.1", retry = null) => {
   const config = getVnpayConfig();
   if (
     order.paymentMethod !== "VNPAY" ||
@@ -41,7 +44,8 @@ export const createPaymentUrl = async (order, ipAddress = "127.0.0.1") => {
     throw new HttpError(400, "Đơn hàng không hợp lệ để thanh toán VNPay.");
   }
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 15 * 60000);
+  const expiresAt = retry?.deadline ?? new Date(new Date(order.createdAt ?? now).getTime() + PAYMENT_WINDOW_MS);
+  if (!(expiresAt > now)) throw new HttpError(409, "Đã hết hạn thanh toán.");
   const transactionRef = randomUUID().replaceAll("-", "");
   const ip = ipAddress.replace(/^::ffff:/, "");
   const paymentUrl = config.vnpay.buildPaymentUrl({
@@ -56,14 +60,36 @@ export const createPaymentUrl = async (order, ipAddress = "127.0.0.1") => {
     vnp_CreateDate: vnpayDate(now),
     vnp_ExpireDate: vnpayDate(expiresAt),
   });
-  await Payment.create({
+  const attempt = {
     order: order._id,
     transactionRef,
     amount: order.totalAmount,
     expiresAt,
-  });
+  };
+  if (retry) {
+    const { session } = retry;
+    const result = await Order.updateOne(
+      { _id: order._id, user: order.user, status: "pending", paymentStatus: "failed", paymentMethod: "VNPAY" },
+      { $set: { paymentStatus: "pending", retryRef: transactionRef } }, { session });
+    if (!result.matchedCount) throw new HttpError(409, "Đơn hàng đã thay đổi.");
+    await Payment.create([attempt], { session });
+  } else await Payment.create(attempt);
   return paymentUrl;
 };
+
+export const retryPayment = (id, user, ip) => Order.db.transaction(async session => {
+  const order = await Order.findOne({ _id: id, user, status: "pending", paymentMethod: "VNPAY", paymentStatus: "failed" }).session(session).lean();
+  if (!order) throw new HttpError(409, "Không thể thanh toán lại đơn hàng này.");
+  const payments = await Payment.find({ order: id }).session(session).lean();
+  const holds = await InventoryReservation.find({ order: id, status: "active" }).session(session).lean();
+  if (!payments.length || !holds.length || payments.some(p => p.provider !== "VNPAY" ||
+      p.amount !== order.totalAmount || p.status !== "failed" || !p.signatureVerified ||
+      p.transactionStatus !== "02" || p.paidAt || p.lateSuccessAt || p.expiredLocallyAt))
+    throw new HttpError(409, "Chưa thể xác minh giao dịch hoặc hàng đang giữ.");
+  const deadline = new Date(Math.min(new Date(order.createdAt).getTime() + PAYMENT_WINDOW_MS,
+    ...[...payments, ...holds].map(row => row.expiresAt?.getTime())));
+  return createPaymentUrl({ ...order, paymentStatus: "pending" }, ip, { deadline, session });
+});
 
 export const handleVnpayIpn = async (query) => {
   const config = getVnpayConfig();
@@ -96,6 +122,10 @@ export const handleVnpayIpn = async (query) => {
   ) {
     return { RspCode: "99", Message: "Lỗi bảo mật hoặc hệ thống." };
   }
+  if (order.retryRef && order.retryRef !== payment.transactionRef) {
+    if (success) console.warn("VNPAY: cần đối soát lần thanh toán cũ", String(payment._id));
+    return { RspCode: "02", Message: "Giao dịch trước đã xử lý." };
+  }
   const status = success ? "success" : "failed";
   const changes = {
     status,
@@ -115,6 +145,19 @@ export const handleVnpayIpn = async (query) => {
     { returnDocument: "after", runValidators: true },
   ).lean();
   payment = pending || (await Payment.findById(payment._id).lean());
+  // A delayed signed payment must be reconciled without reopening the cancelled order.
+  if (success && payment?.expiredLocallyAt) {
+    const recorded = await Payment.updateOne(
+      { _id: payment._id, status: "failed", lateSuccessAt: null },
+      { $set: { ...changes, lateSuccessAt: new Date() } },
+      { runValidators: true },
+    );
+    if (recorded.matchedCount) {
+      console.warn("VNPAY: thanh toán sau khi đơn hết hạn, cần đối soát", String(payment.order));
+      return { RspCode: "00", Message: "Đã ghi nhận để đối soát." };
+    }
+    return { RspCode: "02", Message: "Đơn hàng đã được xác nhận." };
+  }
   if (
     !payment ||
     payment.status !== status ||
@@ -127,6 +170,7 @@ export const handleVnpayIpn = async (query) => {
     {
       _id: payment.order,
       paymentMethod: "VNPAY",
+      retryRef: order.retryRef ?? null,
       status: { $ne: "cancelled" },
       totalAmount: payment.amount,
       paymentStatus: { $in: ["pending", "unpaid"] },

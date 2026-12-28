@@ -39,13 +39,13 @@ const voucherRules = [
     .optional()
     .custom((value) => Number.isSafeInteger(value) && value > 0)
     .withMessage("Mức giảm phải là số nguyên dương trong phạm vi an toàn."),
-  ...["maxDiscount", "minOrderValue", "usageLimit"].map((field) =>
+  ...["maxDiscount", "minOrderValue", "usageLimit", "usageLimitPerUser"].map((field) =>
     body(field)
       .optional({ values: "null" })
       .custom(
         (value) =>
           Number.isSafeInteger(value) &&
-          value >= (field === "usageLimit" ? 1 : 0),
+          (field.startsWith("usageLimit") ? value >= 1 && value <= 2147483647 : value >= 0),
       )
       .withMessage("Số tiền hoặc giới hạn sử dụng không hợp lệ."),
   ),

@@ -44,9 +44,11 @@ const rules = [
     .bail()
     .notEmpty({ ignore_whitespace: true })
     .withMessage("SKU không được để trống."),
-  body(numberFields)
+  body("stock").optional().custom(value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647)
+    .withMessage("Tồn kho phải là số nguyên không âm."),
+  body(numberFields.filter(field => field !== "stock"))
     .optional({ values: "null" })
-    .custom((value) => Number.isSafeInteger(value) && value >= 0)
+    .custom((value, { path }) => Number.isSafeInteger(value) && value >= 0 && (path !== "lowStockThreshold" || value <= 2147483647))
     .withMessage("Giá và tồn kho phải là số nguyên không âm."),
   body(["ram", "storage"])
     .optional({ values: "null" })
@@ -151,11 +153,11 @@ export const validateVariantStatus = [
 export const validateVariantStock = [
   objectFields(["stock", "expectedStock"]),
   body("stock")
-    .custom((value) => Number.isSafeInteger(value) && value >= 0)
+    .custom((value) => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647)
     .withMessage("Tồn kho phải là số nguyên không âm."),
   body("expectedStock")
     .custom(
-      (value) => value === null || (Number.isSafeInteger(value) && value >= 0),
+      (value) => value === null || (Number.isSafeInteger(value) && value >= 0 && value <= 2147483647),
     )
     .withMessage("Cần gửi expectedStock là tồn kho hiện tại hoặc null."),
   validateRequest,

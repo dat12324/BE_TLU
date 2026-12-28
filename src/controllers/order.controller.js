@@ -1,6 +1,12 @@
 import * as service from "../services/order.service.js";
 
+import { retryPayment } from "../services/payment.service.js";
+
 export const orderController = {
+  async retry(req, res) {
+    const paymentUrl = await retryPayment(req.params.id, req.user._id, req.ip);
+    res.json({ data: { paymentUrl } });
+  },
   async create(req, res) {
     res.status(201).json({ data: await service.createOrder(req.user._id, req.body, req.ip) });
   },

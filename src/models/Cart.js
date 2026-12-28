@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 
+const Int = mongoose.Schema.Types.Int32;
+
 const cartItemSchema = new mongoose.Schema(
   {
     productVariant: {
@@ -9,9 +11,9 @@ const cartItemSchema = new mongoose.Schema(
       required: true,
     },
     quantity: {
-      type: Number,
+      type: Int,
       required: true,
-      min: 1,
+      validate: value => value == null || value >= 1,
       default: 1,
     },
   },

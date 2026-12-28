@@ -178,7 +178,7 @@ Tất cả endpoint cần Bearer access token. User ID lấy từ JWT, không nh
 | POST | `/api/orders` | Tạo đơn COD, trả 201 `{ data: order }` |
 | GET | `/api/orders` | User xem đơn của mình; Admin xem toàn bộ, trả 200 `{ data, pagination }` |
 | GET | `/api/orders/:id` | Chi tiết đơn của mình hoặc Admin xem, trả 200 `{ data: order }` |
-| PATCH | `/api/orders/:id/cancel` | Chủ đơn hủy đơn pending/confirmed, body `{ "cancelReason": "Đổi nhu cầu" }` hoặc `{}` |
+| PATCH | `/api/orders/:id/cancel` | Chủ đơn hủy đơn pending (COD hoặc VNPAY đã thất bại), body `{ "cancelReason": "Đổi nhu cầu" }` hoặc `{}` |
 | PATCH | `/api/orders/:id/status` | Admin chuyển trạng thái, body `{ "status": "confirmed" }` |
 
 GET danh sách hỗ trợ `page`, `limit` (tối đa 100), `status`, `paymentMethod`, `search` theo mã đơn. Không có API xóa đơn hoặc sửa items/giá sau khi tạo. Đơn của người khác trả 404 với khách hàng.
@@ -203,13 +203,15 @@ Ví dụ POST:
 
 `district` tùy chọn. Địa chỉ được sao chép vào Order, không phụ thuộc việc sửa sổ địa chỉ sau này. Giá/sản phẩm lấy từ MongoDB; mặc định discountAmount = 0, gửi thêm `voucherCode` để áp dụng mã giảm giá. Phí giao hàng 30.000đ nếu subtotal trước giảm giá dưới 500.000đ, còn lại miễn phí; các khoản này chỉ Backend tính. Chưa hỗ trợ nhận tại cửa hàng ở Order API này.
 
-Trạng thái: `pending → confirmed → shipping → delivered`. Cho phép hủy từ pending/confirmed, không hủy khi đang giao hoặc đã giao. Khi hủy qua endpoint trạng thái Admin có thể gửi thêm `cancelReason`. Gửi lại trạng thái đã xử lý trả 409; không trừ/giải phóng hàng lần hai. Không cho đánh dấu paid tùy ý qua request.
+Trạng thái: `pending → confirmed → shipping → delivered`. Chỉ hủy ở trạng thái pending đối với COD hoặc VNPAY đã thất bại. Khi hủy qua endpoint trạng thái Admin có thể gửi thêm `cancelReason`. Gửi lại trạng thái đã xử lý trả 409; không trừ/giải phóng hàng lần hai. Không cho đánh dấu paid tùy ý qua request.
 
 Tạo COD dùng transaction để lưu Order, tăng reservedStock có điều kiện và tạo InventoryReservation active không hết hạn. Hủy chuyển reservation sang released và giảm reservedStock. Giao thành công chuyển committed, giảm cả stock và reservedStock, cập nhật paymentStatus=paid và deliveredAt. SKU cập nhật kho tăng __v để tránh luồng chỉnh sửa SKU ghi đè. Chỉ xử lý các đơn COD unpaid có dữ liệu giữ hàng tương ứng; đơn cũ thiếu reservation trả 409, không tự sửa/migration dữ liệu cũ.
 
 Transaction cần MongoDB replica set (Atlas đáp ứng). Không có fallback ghi rời rạc. API không tự xóa Cart sau khi tạo đơn; khi nối Checkout, chỉ xóa các dòng đã đặt sau khi nhận phản hồi tạo đơn thành công. POST chưa có idempotency key, nên FE phải chặn gửi lặp trong lúc chờ tạo đơn.
 
-VNPAY giữ trong enum để tích hợp sau; POST chọn VNPAY hiện trả 503, không tạo Order hoặc giữ hàng. Chưa có URL thanh toán, IPN, xác minh chữ ký hoặc hoàn tiền. Không tự đổi trạng thái đơn đã thanh toán hoặc đơn VNPAY qua luồng COD.
+Đặt hàng dùng updateOne có điều kiện stock >= reservedStock + quantity và tăng reservedStock trong cùng thao tác nguyên tử. MongoDB transaction bao gồm mọi SKU của đơn. Khi giao thành công, hệ thống giảm cả stock và reservedStock. Khi hủy, chỉ giảm reservedStock.
+
+Đơn VNPAY mới giữ hàng 15 phút. Mỗi phút backend kiểm tra đơn pending có toàn bộ lượt giữ và giao dịch đã hết hạn. Sandbox tự hủy khi cả đơn và giao dịch vẫn chờ thanh toán, không gọi API tra cứu. Nếu IPN thành công đến muộn, Payment ghi lateSuccessAt để đối soát thủ công, đơn vẫn hủy. Ngoài Sandbox phải xác minh thất bại qua IPN. Hủy đơn, trả lượng giữ, hoàn lượt voucher và tạo thông báo cùng một transaction. Loại trừ COD, đơn đã thanh toán, đã xác nhận và đang giao.
 
 Test Thunder: đăng nhập khách → POST đơn → GET danh sách/chi tiết; đăng nhập Admin → PATCH confirmed → shipping → delivered. Tạo đơn khác để thử cancel và kiểm tra reservedStock được trả lại. Lỗi 400 dữ liệu sai; 401 chưa đăng nhập; 403 thiếu quyền Admin; 404 không tìm thấy/không thuộc chủ đơn; 409 hết hàng hoặc chuyển trạng thái không hợp lệ.
 
@@ -280,7 +282,7 @@ Có thể gửi thêm `variantIds: ["ID_SKU"]` để chỉ tính các dòng đã
 }
 ```
 
-Thay `ID_SKU_THAT` bằng ObjectId SKU thực tế. Backend tính lại subtotal từ đúng các SKU đặt mua, kiểm tra mã đang active/trong thời hạn/đủ tiền hàng/còn lượt và tăng `usedCount` có điều kiện trong cùng transaction tạo Order, giữ hàng và thông báo. Không cần gọi `/check` trước; kết quả xem trước không bảo đảm giữ được lượt. Order lưu thêm `voucher` (ID), `voucherCode` (snapshot) và `discountAmount`; `totalAmount = subtotal - discountAmount + shippingFee`. Client không quyết định số tiền giảm hoặc tổng tiền. Đơn không gửi voucher hoạt động như trước, VNPAY vẫn chưa hỗ trợ.
+Thay `ID_SKU_THAT` bằng ObjectId SKU thực tế. Backend tính lại subtotal từ đúng các SKU đặt mua, kiểm tra mã đang active/trong thời hạn/đủ tiền hàng/còn lượt và tăng `usedCount` có điều kiện trong cùng transaction tạo Order, giữ hàng và thông báo. Không cần gọi `/check` trước; kết quả xem trước không bảo đảm giữ được lượt. Order lưu thêm `voucher` (ID), `voucherCode` (snapshot) và `discountAmount`; `totalAmount = subtotal - discountAmount + shippingFee`. Client không quyết định số tiền giảm hoặc tổng tiền. Đơn không gửi voucher được tính theo giá gốc của các SKU.
 
 Hủy đơn thành công trả lại một lượt voucher trong cùng transaction giải phóng hàng. Gọi hủy lại không trả thêm lượt; giao hàng thành công giữ nguyên lượt đã dùng. Sửa voucher sau này không thay đổi giá hoặc mã snapshot của các đơn đã đặt. Tạo đơn thất bại sẽ rollback cả lượt voucher; không cần migration cho các đơn cũ không có voucher.
 
@@ -331,8 +333,8 @@ Kiểm thử không cần Atlas: `node --test test/review-api.test.js`.
 - Cấu hình Backend: `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_URL`, `VNPAY_RETURN_URL` trong `.env`; `CLIENT_ORIGIN` trỏ tới Frontend. Không đặt secret trong biến `VITE_*`.
 - `GET /api/payments/vnpay/ipn`: endpoint public xác minh chữ ký, số tiền và giao dịch, cập nhật Payment/Order có điều kiện. Callback lặp không ghi nhận thanh toán hai lần. Giữ cơ chế transaction sẵn có của Order cho tồn kho/voucher; Payment không thêm transaction mới.
 - `GET /api/payments/vnpay/return`: chỉ kiểm tra và chuyển về `/orders?orderId=...&paymentStatus=...`. FE lấy lại Order từ Backend để hiển thị kết quả, không tin trạng thái trên URL. Nếu IPN đến chậm, kiểm tra tối đa 10 lần cách nhau 3 giây và cho phép cập nhật thủ công.
-- Khi test trên máy cá nhân, Return có thể dùng localhost; IPN phải được đăng ký với VNPay bằng URL Backend công khai truy cập được. Không nhận IPN thì Order vẫn pending, kể cả khi trình duyệt đã quay về.
-- Reservation VNPay có hạn 15 phút nhưng hiện chưa có tác vụ tự đối soát/giải phóng khi không nhận IPN. Payment thất bại cho phép hủy đơn theo luồng hiện tại. Không hỗ trợ hoàn tiền hoặc hủy thông thường đơn VNPay pending/paid.
+- Khi test trên máy cá nhân, Return có thể dùng localhost; IPN phải được đăng ký với VNPay bằng URL Backend công khai truy cập được. Sandbox áp dụng thời hạn nội bộ khi thiếu IPN.
+
 - Test mock: `node --test test/payment-api.test.js test/order-service.test.js`; không tạo giao dịch thật. Tham khảo giao thức [VNPay 2.1.0](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html).
 
 

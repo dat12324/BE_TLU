@@ -3,6 +3,9 @@ import { loadConfig } from "./config/env.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { connectRedis, disconnectRedis } from "./config/redis.js";
 
+import { startExpiryWorker } from "./services/payment-expiry.js";
+
+let stopExpiryWorker;
 let server;
 let shuttingDown = false;
 
@@ -17,6 +20,7 @@ async function shutdown(exitCode = 0) {
         server.close((err) => (err ? reject(err) : resolve())),
       );
     }
+    await stopExpiryWorker?.();
     const closed = await Promise.allSettled([
       disconnectRedis(),
       disconnectDatabase(),
@@ -48,6 +52,7 @@ try {
       server.once("error", reject);
     });
     console.log(`API TLUPhone đang chạy tại cổng ${config.port}`);
+    stopExpiryWorker = startExpiryWorker();
     server.on("error", () => {
       console.error("Máy chủ HTTP gặp lỗi.");
       void shutdown(1);

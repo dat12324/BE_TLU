@@ -20,7 +20,7 @@ export const validateCartItem = (create = false) => [
     ? [body("productVariant").isMongoId().withMessage("ID SKU không hợp lệ.")]
     : []),
   body("quantity")
-    .custom((value) => Number.isSafeInteger(value) && value > 0)
+    .custom((value) => Number.isSafeInteger(value) && value > 0 && value <= 2147483647)
     .withMessage("Số lượng phải là số nguyên dương trong phạm vi an toàn."),
   validateRequest,
 ];
