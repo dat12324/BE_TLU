@@ -72,6 +72,13 @@ export const verifyTokenIfPresent = (req, res, next) => {
   return verifyToken(req, res, next);
 };
 
+export const verifyEmail = (req, res, next) => {
+  if (req.user.emailVerified !== true) {
+    return res.status(403).json({ message: "Vui lòng xác thực email trước ." });
+  }
+  return next();
+};
+
 export const verifyRole = (roles) => {
   if (
     !Array.isArray(roles) ||

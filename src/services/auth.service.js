@@ -199,8 +199,10 @@ export const authService = {
       if (user) {
         if (user.isActive !== true)
           throw new HttpError(401, "Tài khoản không khả dụng. Vui lòng liên hệ quản trị viên.");
+        if (!user.googleId && user.emailVerified !== true)
+          throw new HttpError(409, "Email này đã được đăng ký nhưng chưa xác thực.");
         user.googleId = googleId;
-        if (!(await saveUser(user, { googleId: null })))
+        if (!(await saveUser(user, { googleId: null, emailVerified: true })))
           throw new HttpError(409, "Tài khoản đã thay đổi. Vui lòng đăng nhập Google lại.");
       } else {
         const emailVerified = email.endsWith("@gmail.com") || Boolean(payload.hd);

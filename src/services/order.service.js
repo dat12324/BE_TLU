@@ -5,6 +5,8 @@ import Product from "../models/Product.js";
 import ProductVariant from "../models/ProductVariant.js";
 import InventoryReservation from "../models/InventoryReservation.js";
 import Notification from "../models/Notifications.js";
+import User from "../models/User.js";
+import { sendOrderEmail } from "../utils/order-email.js";
 import Voucher from "../models/Voucher.js";
 import { useVoucher } from "./voucher.service.js";
 import { createPaymentUrl, PAYMENT_WINDOW_MS } from "./payment.service.js";
@@ -187,8 +189,8 @@ const transitions = {
   cancelled: [],
 };
 
-export const updateOrderStatus = async (id, user, admin, status, cancelReason) =>
-  mongoose.connection.transaction(async session => {
+export const updateOrderStatus = async (id, user, admin, status, cancelReason) => {
+  const updated = await mongoose.connection.transaction(async session => {
     const filter = { _id: id, ...(admin ? {} : { user }) };
     const current = await Order.findOne(filter).session(session).lean();
     const cancelConfirmedCod = admin && status === "cancelled" && current?.status === "confirmed" &&
@@ -238,3 +240,13 @@ export const updateOrderStatus = async (id, user, admin, status, cancelReason) =
     }
     return order;
   });
+  if (updated && ["confirmed", "delivered"].includes(status)) {
+    try {
+      const customer = await User.findById(updated.user).select("email fullName").lean();
+      if (customer?.email) await sendOrderEmail(updated, customer);
+    } catch (error) {
+      console.error("Không gửi được email đơn hàng", updated.orderCode, error.code ?? error.name);
+    }
+  }
+  return updated;
+};

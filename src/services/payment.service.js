@@ -95,10 +95,14 @@ export const handleVnpayIpn = async (query) => {
   const config = getVnpayConfig();
   if (!verified(query, config, "verifyIpnCall"))
     return { RspCode: "97", Message: "Lỗi bảo mật hoặc hệ thống." };
+  return Order.db.transaction(session => applyVnpayIpn(query, session));
+};
+
+async function applyVnpayIpn(query, session) {
   let payment = await Payment.findOne({
     transactionRef: query.vnp_TxnRef,
     provider: "VNPAY",
-  }).lean();
+  }).session(session).lean();
   if (!payment) return { RspCode: "01", Message: "Không tìm thấy đơn hàng." };
   if (
     !/^\d+$/.test(query.vnp_Amount ?? "") ||
@@ -106,7 +110,7 @@ export const handleVnpayIpn = async (query) => {
     Number(query.vnp_Amount) !== payment.amount * 100
   )
     return { RspCode: "04", Message: "Số tiền không hợp lệ." };
-  const order = await Order.findById(payment.order).lean();
+  const order = await Order.findById(payment.order).session(session).lean();
   if (!order || order.paymentMethod !== "VNPAY")
     return { RspCode: "01", Message: "Không tìm thấy đơn hàng." };
   if (order.totalAmount !== payment.amount)
@@ -142,15 +146,15 @@ export const handleVnpayIpn = async (query) => {
   const pending = await Payment.findOneAndUpdate(
     { _id: payment._id, status: "pending" },
     { $set: changes },
-    { returnDocument: "after", runValidators: true },
+    { returnDocument: "after", runValidators: true, session },
   ).lean();
-  payment = pending || (await Payment.findById(payment._id).lean());
+  payment = pending || (await Payment.findById(payment._id).session(session).lean());
   // A delayed signed payment must be reconciled without reopening the cancelled order.
   if (success && payment?.expiredLocallyAt) {
     const recorded = await Payment.updateOne(
       { _id: payment._id, status: "failed", lateSuccessAt: null },
       { $set: { ...changes, lateSuccessAt: new Date() } },
-      { runValidators: true },
+      { runValidators: true, session },
     );
     if (recorded.matchedCount) {
       console.warn("VNPAY: thanh toán sau khi đơn hết hạn, cần đối soát", String(payment.order));
@@ -164,7 +168,7 @@ export const handleVnpayIpn = async (query) => {
     (success && payment.providerTransactionId !== query.vnp_TransactionNo)
   )
     return { RspCode: "02", Message: "Đơn hàng đã được xác nhận." };
-  // Callback lặp tiếp tục bước còn thiếu nếu tiến trình đã dừng giữa hai lần ghi.
+  // IPN lặp vẫn có thể đồng bộ đơn cũ bị ghi thiếu trước khi dùng transaction.
   const paymentStatus = success ? "paid" : "failed";
   const result = await Order.updateOne(
     {
@@ -176,16 +180,16 @@ export const handleVnpayIpn = async (query) => {
       paymentStatus: { $in: ["pending", "unpaid"] },
     },
     { $set: { paymentStatus } },
-    { runValidators: true },
+    { runValidators: true, session },
   );
   if (!result.matchedCount) {
-    const current = await Order.findById(payment.order).lean();
+    const current = await Order.findById(payment.order).session(session).lean();
     if (
       !current ||
       current.status === "cancelled" ||
       current.paymentStatus !== paymentStatus
     )
-      return { RspCode: "99", Message: "Chưa hoàn tất cập nhật đơn hàng." };
+      throw new Error("Chưa hoàn tất cập nhật đơn hàng.");
   }
   return {
     RspCode: pending || result.matchedCount ? "00" : "02",
@@ -194,7 +198,7 @@ export const handleVnpayIpn = async (query) => {
         ? "Xác nhận thành công."
         : "Đơn hàng đã được xác nhận.",
   };
-};
+}
 
 export const handleVnpayReturn = async (query) => {
   const config = getVnpayConfig();
