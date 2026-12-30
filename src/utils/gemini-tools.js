@@ -36,8 +36,13 @@ export const productTools = [
       type: 'object',
       properties: {
         search: { type: 'string', description: 'Tên sản phẩm, ví dụ iPhone 15.' },
+        chip: { type: 'string', description: 'Tên hoặc dòng chip khách yêu cầu, ví dụ Snapdragon, Snapdragon 8+ Gen 1 hoặc Dimensity 9300. Nếu chỉ hỏi theo chip, dùng chip và bỏ trống search.' },
         brand: { type: 'string', description: 'Slug thương hiệu, ví dụ apple, samsung, xiaomi.' },
-        category: { type: 'string', description: 'Slug danh mục, ví dụ dien-thoai-thong-minh.' },
+        category: {
+          type: 'string',
+          enum: ['dien-thoai-thong-minh', 'dien-thoai-pho-thong', 'dien-thoai-gap'],
+          description: 'Chọn danh mục khi khách yêu cầu loại máy cụ thể. Máy gập dùng dien-thoai-gap. Bỏ qua nếu khách hỏi chung.',
+        },
         isNew: { type: 'boolean', description: 'Dùng true khi khách hỏi mẫu/dòng điện thoại mới hoặc mới ra mắt. Đây là flags.isNew do cửa hàng đánh dấu, không phải ngày hãng ra mắt. Dùng resultMode=list, sort=newest.' },
         tags: { type: 'string', description: 'Các tag cần có, phân cách bằng dấu phẩy: gaming (chơi game), photography (chụp ảnh), battery (pin trâu hoặc pin tốt). Nhiều tag yêu cầu đáp ứng tất cả.' },
         minPrice: { type: 'integer', minimum: 0, description: 'Giá tối thiểu, VND, bao gồm mốc này.' },
@@ -58,11 +63,11 @@ export const productTools = [
 ];
 
 export const searchProducts = async (args = {}) => {
-  const { search, brand, category, tags, minPrice, maxPrice, ram, storage, color, isNew,
+  const { search, brand, category, chip, tags, minPrice, maxPrice, ram, storage, color, isNew,
     inStock = true, checkAvailability = false, sort = isNew ? 'newest' : 'price_asc', limit = 10,
     page = 1, resultMode = 'list' } = args;
   const result = await productService.listProducts(page, limit, search, brand, category, 'active', false,
-    { tags, minPrice, maxPrice, ram, storage, color, isNew, inStock: checkAvailability ? undefined : inStock,
+    { chip, tags, minPrice, maxPrice, ram, storage, color, isNew, inStock: checkAvailability ? undefined : inStock,
       sort: resultMode === 'recommend' ? 'price_desc' : sort });
   // Tư vấn chung: ưu tiên nhóm sát giá cao nhất; trong nhóm mới xét cấu hình.
   // Tra cứu máy cụ thể vẫn giữ các phiên bản để đối chiếu.
@@ -87,7 +92,7 @@ export const searchProducts = async (args = {}) => {
       } : {}),
       ...(checkAvailability ? {
         availabilityCheck: true,
-        criteria: { search, ram, storage, color },
+        criteria: { search, chip, ram, storage, color },
         result: result.data.some(product => product.skus.length) ? 'matched' : 'no_matching_active_variant',
       } : {}),
       data: result.data.map(product => ({

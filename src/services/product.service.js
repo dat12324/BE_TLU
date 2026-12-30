@@ -240,11 +240,16 @@ export const updateProduct = async (
 export const listProducts = async (
   page = 1, limit = 20, search, brand, category, status, admin = false,
   { sort = "newest", minPrice, maxPrice, ram, storage, color, inStock,
-    isFeatured, isNew, isHotDeal, tags } = {},
+    isFeatured, isNew, isHotDeal, tags, chip } = {},
 ) => {
   ({ page, limit } = normalizePagination(page, limit));
   const emptyStats = { selling: 0, hidden: 0, outOfStock: 0 };
   const filter = admin ? (status ? { status } : {}) : { status: "active" };
+  if (chip !== undefined) {
+    if (typeof chip !== "string" || !chip.trim()) throw new HttpError(400, "Tên chip phải là chuỗi có nội dung.");
+    const pattern = chip.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").split(/\s+/).join("\\s+");
+    filter["technicalSpecs.chip"] = { $regex: pattern, $options: "i" };
+  }
   if (sort === "battery_desc") {
     filter["technicalSpecs.batteryCapacity"] = { $type: "number", $gt: 0 };
   }
